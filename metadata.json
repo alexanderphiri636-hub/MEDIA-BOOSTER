@@ -1,0 +1,6 @@
+{
+  "name": "Media Booster",
+  "description": "All-in-one social media growth, authorized ad campaign management, and digital marketing platform across Instagram, Facebook, TikTok, YouTube, and X.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

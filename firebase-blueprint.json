@@ -1,0 +1,370 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Core Media Booster user account, role, country configuration, and wallet summary.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 512 },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 4, "pattern": "^[A-Z]{2,4}$" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 4, "pattern": "^[A-Z]{3,4}$" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "referredBy": { "type": "string", "maxLength": 24 },
+        "walletBalance": { "type": "number" },
+        "totalDeposited": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "referralEarnings": { "type": "number" },
+        "referralCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "countryCode", "currency", "role", "status", "referralCode", "walletBalance", "totalDeposited", "totalSpent", "referralEarnings", "referralCount", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII and masked payment details for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "maskedPayoutAccount": { "type": "string", "maxLength": 64 },
+        "kycVerified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "kycVerified", "updatedAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Non-PII referral code mapping to referrer UID for safe code verification.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerId", "displayName", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Authoritative RBAC marker document granting admin privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "MarketingService": {
+      "title": "MarketingService",
+      "description": "Authorized social media advertising and content promotion service offering.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["Instagram", "Facebook", "TikTok", "YouTube", "X", "Multi-Platform"] },
+        "category": { "type": "string", "enum": ["Ad Campaigns", "Content Promotion", "Brand Strategy", "Audience Insights", "Creative Marketing"] },
+        "description": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "pricePerUnit": { "type": "number" },
+        "minQuantity": { "type": "integer" },
+        "maxQuantity": { "type": "integer" },
+        "estimatedTurnaround": { "type": "string", "maxLength": 64 },
+        "deliveryMethod": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "platform", "category", "description", "pricePerUnit", "minQuantity", "maxQuantity", "estimatedTurnaround", "deliveryMethod", "active", "createdAt", "updatedAt"]
+    },
+    "MediaCampaign": {
+      "title": "MediaCampaign",
+      "description": "Promotional campaign running across supported social media platforms.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["Instagram", "Facebook", "TikTok", "YouTube", "X"] },
+        "objective": { "type": "string", "enum": ["Brand Awareness", "Video Views", "Link Clicks", "Lead Generation", "Post Engagement"] },
+        "targetUrl": { "type": "string", "minLength": 8, "maxLength": 512 },
+        "targetRegion": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "budget": { "type": "number" },
+        "spent": { "type": "number" },
+        "impressions": { "type": "integer" },
+        "engagements": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "followersGained": { "type": "integer" },
+        "targetLikes": { "type": "integer" },
+        "targetFollowers": { "type": "integer" },
+        "targetComments": { "type": "integer" },
+        "targetViews": { "type": "integer" },
+        "targetShares": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "active", "paused", "completed", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "platform", "objective", "targetUrl", "targetRegion", "budget", "spent", "impressions", "engagements", "clicks", "followersGained", "status", "createdAt", "updatedAt"]
+    },
+    "PromotionOrder": {
+      "title": "PromotionOrder",
+      "description": "Free content promotion request and order tracking record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["Instagram", "Facebook", "TikTok", "YouTube", "X", "Multi-Platform"] },
+        "targetUrl": { "type": "string", "minLength": 8, "maxLength": 512 },
+        "quantity": { "type": "integer" },
+        "totalCost": { "type": "number" },
+        "isFreeOrder": { "type": "boolean" },
+        "deliveredCount": { "type": "integer" },
+        "targetLikes": { "type": "integer" },
+        "targetFollowers": { "type": "integer" },
+        "targetComments": { "type": "integer" },
+        "targetViews": { "type": "integer" },
+        "targetShares": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "approved", "processing", "completed", "rejected", "cancelled"] },
+        "assignedProvider": { "type": "string", "maxLength": 120 },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "dedupeKey": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "serviceId", "serviceName", "platform", "targetUrl", "quantity", "totalCost", "deliveredCount", "status", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Financial ledger record for deposits, withdrawals, order debits, and referral rewards.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["deposit", "withdrawal", "order_debit", "referral_bonus", "refund"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 4 },
+        "localAmount": { "type": "number" },
+        "localCurrency": { "type": "string", "minLength": 3, "maxLength": 4 },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 4 },
+        "paymentMethod": { "type": "string", "enum": ["MTN Mobile Money", "Airtel Money", "Mobile Money", "Bank Transfer", "Card Payment", "Wallet Balance", "Referral Program"] },
+        "maskedAccount": { "type": "string", "maxLength": 64 },
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "completed"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "amount", "currency", "localAmount", "localCurrency", "countryCode", "paymentMethod", "referenceCode", "status", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Order, payment, campaign, or referral notification for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "category": { "type": "string", "enum": ["order", "payment", "campaign", "system", "referral"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "read", "createdAt", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Tracks user invitations and referral reward statuses.",
+      "type": "object",
+      "properties": {
+        "referrerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredDisplayName": { "type": "string", "maxLength": 80 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "rewardAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "credited"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerId", "referredUserId", "referralCode", "rewardAmount", "status", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support inquiry and admin resolution thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Billing & Payments", "Campaign Review", "API Integration", "Account & Security"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "adminReply": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "subject", "category", "priority", "message", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global configurable platform settings including referral rates and country payment availability.",
+      "type": "object",
+      "properties": {
+        "platformName": { "type": "string", "maxLength": 64 },
+        "referralRewardUsd": { "type": "number" },
+        "minDepositUsd": { "type": "number" },
+        "minWithdrawalUsd": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "announcement": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platformName", "referralRewardUsd", "minDepositUsd", "minWithdrawalUsd", "maintenanceMode", "updatedAt"]
+    },
+    "AdminActivityLog": {
+      "title": "AdminActivityLog",
+      "description": "Immutable audit log of administrator actions.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "adminEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "PhotoProject": {
+      "title": "PhotoProject",
+      "description": "AI Photo Booster enhancement project record and download history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sourceType": { "type": "string", "enum": ["url", "upload"] },
+        "sourceLabel": { "type": "string", "maxLength": 240 },
+        "resolutionTier": { "type": "string", "enum": ["HD", "2K", "4K"] },
+        "outputFormat": { "type": "string", "enum": ["jpeg", "png", "webp"] },
+        "originalDimensions": { "type": "string", "maxLength": 32 },
+        "enhancedDimensions": { "type": "string", "maxLength": 32 },
+        "qualityScoreBefore": { "type": "integer" },
+        "qualityScoreAfter": { "type": "integer" },
+        "detectedSubject": { "type": "string", "maxLength": 100 },
+        "enhancementsSummary": { "type": "string", "maxLength": 320 },
+        "downloadCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "sourceType", "sourceLabel", "resolutionTier", "outputFormat", "originalDimensions", "enhancedDimensions", "qualityScoreBefore", "qualityScoreAfter", "detectedSubject", "enhancementsSummary", "downloadCount", "createdAt", "updatedAt"]
+    },
+    "SocialAccount": {
+      "title": "SocialAccount",
+      "description": "Connected social media channel via official OAuth or authorized linking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platform": { "type": "string", "enum": ["Facebook", "Instagram", "TikTok", "YouTube"] },
+        "accountHandle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "connectionMode": { "type": "string", "enum": ["official_oauth", "channel_link"] },
+        "followersCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["connected", "disconnected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "platform", "accountHandle", "displayName", "connectionMode", "followersCount", "status", "createdAt", "updatedAt"]
+    },
+    "ScheduledPost": {
+      "title": "ScheduledPost",
+      "description": "Scheduled promotional post across supported social media platforms.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platform": { "type": "string", "enum": ["Facebook", "Instagram", "TikTok", "YouTube"] },
+        "accountHandle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "caption": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "mediaUrl": { "type": "string", "maxLength": 512 },
+        "scheduledFor": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["scheduled", "published", "cancelled"] },
+        "viewsCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "platform", "accountHandle", "title", "caption", "scheduledFor", "status", "viewsCount", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Core user account and wallet summary, restricted to owner or admin."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII (email, phone, masked payout account) restricted strictly to owner or admin."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Non-PII referral code mapping for safe invitation attribution."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Authoritative RBAC admin markers."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/MarketingService" },
+      "description": "Authorized social media marketing and promotion services catalog."
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/MediaCampaign" },
+      "description": "User promotional media campaigns."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PromotionOrder" },
+      "description": "Content promotion orders tied to services."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Financial ledger transactions (deposits, withdrawals, debits, referral bonuses)."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User notifications for orders, payments, and campaigns."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral attribution and reward records."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets and admin replies."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminActivityLog" },
+      "description": "Immutable admin audit log."
+    },
+    "/photoProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/PhotoProject" },
+      "description": "AI Photo Booster enhancement projects and download counters."
+    },
+    "/socialAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/SocialAccount" },
+      "description": "Connected social media channels for Social Media Booster."
+    },
+    "/scheduledPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ScheduledPost" },
+      "description": "Scheduled promotional posts for connected social media accounts."
+    }
+  }
+}

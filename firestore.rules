@@ -1,0 +1,789 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection probe used exclusively on startup testConnection()
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'alexanderphiri636@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val == request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'countryCode', 'currency', 'role', 'status',
+        'referralCode', 'walletBalance', 'totalDeposited', 'totalSpent',
+        'referralEarnings', 'referralCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'avatarUrl', 'countryCode', 'currency', 'role', 'status',
+        'referralCode', 'referredBy', 'walletBalance', 'totalDeposited', 'totalSpent',
+        'referralEarnings', 'referralCount', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+      (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 512)) &&
+      data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4 &&
+      data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 4 &&
+      data.role in ['user', 'admin'] &&
+      data.status in ['active', 'suspended'] &&
+      data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 &&
+      (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 24)) &&
+      data.walletBalance is number && data.walletBalance >= 0 &&
+      data.totalDeposited is number && data.totalDeposited >= 0 &&
+      data.totalSpent is number && data.totalSpent >= 0 &&
+      data.referralEarnings is number && data.referralEarnings >= 0 &&
+      data.referralCount is int && data.referralCount >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['userId', 'email', 'kycVerified', 'updatedAt']) &&
+      data.keys().hasOnly(['userId', 'email', 'phone', 'maskedPayoutAccount', 'kycVerified', 'updatedAt']) &&
+      isValidId(data.userId) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+      (!('maskedPayoutAccount' in data) || (data.maskedPayoutAccount is string && data.maskedPayoutAccount.size() <= 64)) &&
+      data.kycVerified is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCodeLookup(data) {
+      return data.keys().hasAll(['code', 'ownerId', 'displayName', 'createdAt']) &&
+      data.keys().hasOnly(['code', 'ownerId', 'displayName', 'createdAt']) &&
+      isValidId(data.code) &&
+      data.code.size() >= 4 && data.code.size() <= 24 &&
+      isValidId(data.ownerId) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMarketingService(data) {
+      return data.keys().hasAll([
+        'name', 'platform', 'category', 'description', 'pricePerUnit',
+        'minQuantity', 'maxQuantity', 'estimatedTurnaround', 'deliveryMethod',
+        'active', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'name', 'platform', 'category', 'description', 'pricePerUnit',
+        'minQuantity', 'maxQuantity', 'estimatedTurnaround', 'deliveryMethod',
+        'active', 'createdAt', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+      data.platform in ['Instagram', 'Facebook', 'TikTok', 'YouTube', 'X', 'Multi-Platform'] &&
+      data.category in ['Ad Campaigns', 'Content Promotion', 'Brand Strategy', 'Audience Insights', 'Creative Marketing'] &&
+      data.description is string && data.description.size() >= 10 && data.description.size() <= 600 &&
+      data.pricePerUnit is number && data.pricePerUnit > 0 &&
+      data.minQuantity is int && data.minQuantity >= 1 &&
+      data.maxQuantity is int && data.maxQuantity >= data.minQuantity &&
+      data.estimatedTurnaround is string && data.estimatedTurnaround.size() >= 2 && data.estimatedTurnaround.size() <= 64 &&
+      data.deliveryMethod is string && data.deliveryMethod.size() >= 2 && data.deliveryMethod.size() <= 80 &&
+      data.active is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidEngagementGoal(val) {
+      return val is int && val >= 0 && val <= 10000000;
+    }
+
+    function isValidMediaCampaign(data) {
+      return data.keys().hasAll([
+        'userId', 'title', 'platform', 'objective', 'targetUrl', 'targetRegion',
+        'budget', 'spent', 'impressions', 'engagements', 'clicks',
+        'followersGained', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'title', 'platform', 'objective', 'targetUrl', 'targetRegion',
+        'budget', 'spent', 'impressions', 'engagements', 'clicks',
+        'followersGained', 'targetLikes', 'targetFollowers', 'targetComments',
+        'targetViews', 'targetShares', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+      data.platform in ['Instagram', 'Facebook', 'TikTok', 'YouTube', 'X'] &&
+      data.objective in ['Brand Awareness', 'Video Views', 'Link Clicks', 'Lead Generation', 'Post Engagement'] &&
+      data.targetUrl is string && data.targetUrl.size() >= 8 && data.targetUrl.size() <= 512 &&
+      data.targetRegion is string && data.targetRegion.size() >= 2 && data.targetRegion.size() <= 80 &&
+      data.budget is number && data.budget > 0 &&
+      data.spent is number && data.spent >= 0 &&
+      data.impressions is int && data.impressions >= 0 &&
+      data.engagements is int && data.engagements >= 0 &&
+      data.clicks is int && data.clicks >= 0 &&
+      data.followersGained is int && data.followersGained >= 0 &&
+      (!('targetLikes' in data) || isValidEngagementGoal(data.targetLikes)) &&
+      (!('targetFollowers' in data) || isValidEngagementGoal(data.targetFollowers)) &&
+      (!('targetComments' in data) || isValidEngagementGoal(data.targetComments)) &&
+      (!('targetViews' in data) || isValidEngagementGoal(data.targetViews)) &&
+      (!('targetShares' in data) || isValidEngagementGoal(data.targetShares)) &&
+      data.status in ['draft', 'active', 'paused', 'completed', 'rejected'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPromotionOrder(data) {
+      return data.keys().hasAll([
+        'userId', 'serviceId', 'serviceName', 'platform', 'targetUrl',
+        'quantity', 'totalCost', 'deliveredCount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'serviceId', 'serviceName', 'platform', 'targetUrl',
+        'quantity', 'totalCost', 'isFreeOrder', 'deliveredCount', 'targetLikes',
+        'targetFollowers', 'targetComments', 'targetViews', 'targetShares',
+        'status', 'assignedProvider', 'adminNote', 'dedupeKey', 'notes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      isValidId(data.serviceId) &&
+      data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 120 &&
+      data.platform in ['Instagram', 'Facebook', 'TikTok', 'YouTube', 'X', 'Multi-Platform'] &&
+      data.targetUrl is string && data.targetUrl.size() >= 8 && data.targetUrl.size() <= 512 &&
+      data.quantity is int && data.quantity >= 1 &&
+      data.totalCost is number && data.totalCost >= 0 &&
+      (!('isFreeOrder' in data) || data.isFreeOrder is bool) &&
+      data.deliveredCount is int && data.deliveredCount >= 0 &&
+      (!('targetLikes' in data) || isValidEngagementGoal(data.targetLikes)) &&
+      (!('targetFollowers' in data) || isValidEngagementGoal(data.targetFollowers)) &&
+      (!('targetComments' in data) || isValidEngagementGoal(data.targetComments)) &&
+      (!('targetViews' in data) || isValidEngagementGoal(data.targetViews)) &&
+      (!('targetShares' in data) || isValidEngagementGoal(data.targetShares)) &&
+      data.status in ['pending', 'approved', 'processing', 'completed', 'rejected', 'cancelled'] &&
+      (!('assignedProvider' in data) || (data.assignedProvider is string && data.assignedProvider.size() <= 120)) &&
+      (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400)) &&
+      (!('dedupeKey' in data) || (data.dedupeKey is string && data.dedupeKey.size() <= 128)) &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll([
+        'userId', 'type', 'amount', 'currency', 'localAmount', 'localCurrency',
+        'countryCode', 'paymentMethod', 'referenceCode', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'type', 'amount', 'currency', 'localAmount', 'localCurrency',
+        'countryCode', 'paymentMethod', 'maskedAccount', 'referenceCode', 'status',
+        'adminNote', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.type in ['deposit', 'withdrawal', 'order_debit', 'referral_bonus', 'refund'] &&
+      data.amount is number && data.amount > 0 &&
+      data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 4 &&
+      data.localAmount is number && data.localAmount > 0 &&
+      data.localCurrency is string && data.localCurrency.size() >= 3 && data.localCurrency.size() <= 4 &&
+      data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4 &&
+      data.paymentMethod in ['MTN Mobile Money', 'Airtel Money', 'Mobile Money', 'Bank Transfer', 'Card Payment', 'Wallet Balance', 'Referral Program'] &&
+      (!('maskedAccount' in data) || (data.maskedAccount is string && data.maskedAccount.size() <= 64)) &&
+      data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 64 &&
+      data.status in ['pending', 'approved', 'rejected', 'completed'] &&
+      (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'category', 'read', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly(['userId', 'title', 'message', 'category', 'read', 'createdAt', 'updatedAt']) &&
+      isValidId(data.userId) &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+      data.message is string && data.message.size() >= 4 && data.message.size() <= 500 &&
+      data.category in ['order', 'payment', 'campaign', 'system', 'referral'] &&
+      data.read is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReferralRecord(data) {
+      return data.keys().hasAll(['referrerId', 'referredUserId', 'referralCode', 'rewardAmount', 'status', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly(['referrerId', 'referredUserId', 'referredDisplayName', 'referralCode', 'rewardAmount', 'status', 'createdAt', 'updatedAt']) &&
+      isValidId(data.referrerId) &&
+      isValidId(data.referredUserId) &&
+      (!('referredDisplayName' in data) || (data.referredDisplayName is string && data.referredDisplayName.size() <= 80)) &&
+      data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 &&
+      data.rewardAmount is number && data.rewardAmount >= 0 &&
+      data.status in ['pending', 'credited'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userId', 'subject', 'category', 'priority', 'message', 'status', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly(['userId', 'subject', 'category', 'priority', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+      isValidId(data.userId) &&
+      data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140 &&
+      data.category in ['Billing & Payments', 'Campaign Review', 'API Integration', 'Account & Security'] &&
+      data.priority in ['low', 'medium', 'high'] &&
+      data.message is string && data.message.size() >= 5 && data.message.size() <= 1500 &&
+      data.status in ['open', 'in_progress', 'resolved'] &&
+      (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1500)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['platformName', 'referralRewardUsd', 'minDepositUsd', 'minWithdrawalUsd', 'maintenanceMode', 'updatedAt']) &&
+      data.keys().hasOnly(['platformName', 'referralRewardUsd', 'minDepositUsd', 'minWithdrawalUsd', 'maintenanceMode', 'announcement', 'updatedAt']) &&
+      data.platformName is string && data.platformName.size() >= 2 && data.platformName.size() <= 64 &&
+      data.referralRewardUsd is number && data.referralRewardUsd >= 0 &&
+      data.minDepositUsd is number && data.minDepositUsd > 0 &&
+      data.minWithdrawalUsd is number && data.minWithdrawalUsd > 0 &&
+      data.maintenanceMode is bool &&
+      (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 300)) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminActivityLog(data) {
+      return data.keys().hasAll(['adminId', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+      data.keys().hasOnly(['adminId', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+      isValidId(data.adminId) &&
+      data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 160 &&
+      data.action is string && data.action.size() >= 2 && data.action.size() <= 120 &&
+      data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60 &&
+      data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+      data.details is string && data.details.size() <= 500 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidPhotoProject(data) {
+      return data.keys().hasAll([
+        'userId', 'title', 'sourceType', 'sourceLabel', 'resolutionTier', 'outputFormat',
+        'originalDimensions', 'enhancedDimensions', 'qualityScoreBefore', 'qualityScoreAfter',
+        'detectedSubject', 'enhancementsSummary', 'downloadCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'title', 'sourceType', 'sourceLabel', 'resolutionTier', 'outputFormat',
+        'originalDimensions', 'enhancedDimensions', 'qualityScoreBefore', 'qualityScoreAfter',
+        'detectedSubject', 'enhancementsSummary', 'downloadCount', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+      data.sourceType in ['url', 'upload'] &&
+      data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 240 &&
+      data.resolutionTier in ['HD', '2K', '4K'] &&
+      data.outputFormat in ['jpeg', 'png', 'webp'] &&
+      data.originalDimensions is string && data.originalDimensions.size() >= 3 && data.originalDimensions.size() <= 32 &&
+      data.enhancedDimensions is string && data.enhancedDimensions.size() >= 3 && data.enhancedDimensions.size() <= 32 &&
+      data.qualityScoreBefore is int && data.qualityScoreBefore >= 1 && data.qualityScoreBefore <= 100 &&
+      data.qualityScoreAfter is int && data.qualityScoreAfter >= 1 && data.qualityScoreAfter <= 100 &&
+      data.detectedSubject is string && data.detectedSubject.size() >= 1 && data.detectedSubject.size() <= 100 &&
+      data.enhancementsSummary is string && data.enhancementsSummary.size() >= 1 && data.enhancementsSummary.size() <= 320 &&
+      data.downloadCount is int && data.downloadCount >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSocialAccount(data) {
+      return data.keys().hasAll([
+        'userId', 'platform', 'accountHandle', 'displayName', 'connectionMode',
+        'followersCount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'platform', 'accountHandle', 'displayName', 'connectionMode',
+        'followersCount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.platform in ['Facebook', 'Instagram', 'TikTok', 'YouTube'] &&
+      data.accountHandle is string && data.accountHandle.size() >= 2 && data.accountHandle.size() <= 80 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+      data.connectionMode in ['official_oauth', 'channel_link'] &&
+      data.followersCount is int && data.followersCount >= 0 &&
+      data.status in ['connected', 'disconnected'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidScheduledPost(data) {
+      return data.keys().hasAll([
+        'userId', 'platform', 'accountHandle', 'title', 'caption', 'scheduledFor',
+        'status', 'viewsCount', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'platform', 'accountHandle', 'title', 'caption', 'mediaUrl', 'scheduledFor',
+        'status', 'viewsCount', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.platform in ['Facebook', 'Instagram', 'TikTok', 'YouTube'] &&
+      data.accountHandle is string && data.accountHandle.size() >= 2 && data.accountHandle.size() <= 80 &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+      data.caption is string && data.caption.size() >= 2 && data.caption.size() <= 1000 &&
+      (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 512)) &&
+      data.scheduledFor is string && data.scheduledFor.size() >= 8 && data.scheduledFor.size() <= 40 &&
+      data.status in ['scheduled', 'published', 'cancelled'] &&
+      data.viewsCount is int && data.viewsCount >= 0 &&
+      data.likesCount is int && data.likesCount >= 0 &&
+      data.commentsCount is int && data.commentsCount >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Users Collection (PII strictly isolated to Owner or Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == userId &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().role == 'user' &&
+            incoming().status == 'active' &&
+            incoming().walletBalance == 0 &&
+            incoming().totalDeposited == 0 &&
+            incoming().totalSpent == 0 &&
+            incoming().referralEarnings == 0 &&
+            incoming().referralCount == 0
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            existing().status == 'active' && (
+              // Action 1: Update Profile Settings
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'countryCode', 'currency', 'updatedAt']) ||
+              // Action 2: Spend Wallet Funds on Order or Campaign (never allow balance increase)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'totalSpent', 'updatedAt']) &&
+                incoming().walletBalance < existing().walletBalance &&
+                incoming().totalSpent > existing().totalSpent &&
+                ((existing().walletBalance - incoming().walletBalance) - (incoming().totalSpent - existing().totalSpent)) <= 0.01 &&
+                ((incoming().totalSpent - existing().totalSpent) - (existing().walletBalance - incoming().walletBalance)) <= 0.01
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Isolated Private PII Subcollection (Master Gate checks parent /users/{userId})
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin()) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isAdmin() || (isOwner(userId) && resource.data.userId == request.auth.uid);
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().userId == userId &&
+          isValidTimestamp(incoming().updatedAt) &&
+          (isOwner(userId) || isAdmin()) &&
+          existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().userId == existing().userId &&
+          isValidTimestamp(incoming().updatedAt) && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'maskedPayoutAccount', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+    }
+
+    // Referral Codes Lookup (Non-PII exact get only)
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(code) &&
+        isValidReferralCodeLookup(incoming()) &&
+        incoming().code == code &&
+        incoming().ownerId == request.auth.uid &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if isAdmin() && isValidId(code);
+    }
+
+    // Admins RBAC Collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(userId) && isValidAdminMarker(incoming()) && isValidTimestamp(incoming().createdAt);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Services Catalog (Publicly readable, Admin-managed)
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(serviceId) && isValidMarketingService(incoming()) &&
+        isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() && isValidId(serviceId) && isValidMarketingService(incoming()) &&
+        incoming().createdAt == existing().createdAt && isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // Media Campaigns
+    match /campaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(campaignId) &&
+        isValidMediaCampaign(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().spent == 0 &&
+        incoming().impressions == 0 &&
+        incoming().engagements == 0 &&
+        incoming().clicks == 0 &&
+        incoming().followersGained == 0 &&
+        incoming().status in ['draft', 'active'] &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidId(campaignId) &&
+        isValidMediaCampaign(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            !(existing().status in ['completed', 'rejected']) &&
+            incoming().status in ['draft', 'active', 'paused'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'targetUrl', 'targetRegion', 'targetLikes', 'targetFollowers',
+              'targetComments', 'targetViews', 'targetShares', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(campaignId);
+    }
+
+    // Promotion Orders
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(orderId) &&
+        isValidPromotionOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().deliveredCount == 0 &&
+        incoming().status == 'pending' &&
+        !('assignedProvider' in incoming()) &&
+        !('adminNote' in incoming()) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (incoming().serviceId == 'free_direct_request' || exists(/databases/$(database)/documents/services/$(incoming().serviceId)));
+
+      allow update: if isVerified() &&
+        isValidId(orderId) &&
+        isValidPromotionOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Wallet Transactions Ledger
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(txId) &&
+        isValidWalletTransaction(incoming()) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/users/$(incoming().userId)) && (
+          isAdmin() || (
+            incoming().userId == request.auth.uid && (
+              (incoming().type == 'deposit' && incoming().status == 'pending') ||
+              (incoming().type == 'withdrawal' && incoming().status == 'pending' &&
+                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance >= incoming().amount) ||
+              (incoming().type == 'order_debit' && incoming().status == 'completed')
+            )
+          )
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(txId) &&
+        isValidWalletTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().type == existing().type &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        !(existing().status in ['approved', 'rejected', 'completed']);
+
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(notifId) &&
+        isValidUserNotification(incoming()) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || incoming().userId == request.auth.uid
+        );
+
+      allow update: if isVerified() &&
+        isValidId(notifId) &&
+        isValidUserNotification(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(notifId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    // Referrals
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && (
+        isAdmin() || (isSignedIn() && (resource.data.referrerId == request.auth.uid || resource.data.referredUserId == request.auth.uid))
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.referrerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(referralId) &&
+        isValidReferralRecord(incoming()) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().referrerId != incoming().referredUserId && (
+          isAdmin() || (
+            incoming().referredUserId == request.auth.uid &&
+            incoming().status == 'pending'
+          )
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(referralId) &&
+        isValidReferralRecord(incoming()) &&
+        incoming().referrerId == existing().referrerId &&
+        incoming().referredUserId == existing().referredUserId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isAdmin() && isValidId(referralId);
+    }
+
+    // Support Tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'open' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isVerified() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            existing().status != 'resolved' &&
+            incoming().status in ['open', 'resolved'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['message', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Platform Settings
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidPlatformSettings(incoming()) && isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Admin Activity Logs (Strictly Admin-only & Immutable)
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        isValidAdminActivityLog(incoming()) &&
+        incoming().adminId == request.auth.uid &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    // AI Photo Booster Projects & Download History
+    match /photoProjects/{projectId} {
+      allow get: if isValidId(projectId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(projectId) &&
+        isValidPhotoProject(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().downloadCount >= 0 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidId(projectId) &&
+        isValidPhotoProject(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'downloadCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(projectId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    // Connected Social Media Accounts
+    match /socialAccounts/{accountId} {
+      allow get: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(accountId) &&
+        isValidSocialAccount(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidId(accountId) &&
+        isValidSocialAccount(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'followersCount', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    // Scheduled Social Media Posts
+    match /scheduledPosts/{postId} {
+      allow get: if isValidId(postId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(postId) &&
+        isValidScheduledPost(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'scheduled' &&
+        incoming().viewsCount == 0 &&
+        incoming().likesCount == 0 &&
+        incoming().commentsCount == 0 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidId(postId) &&
+        isValidScheduledPost(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            !(existing().status in ['published', 'cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'scheduledFor', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(postId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+  }
+}
